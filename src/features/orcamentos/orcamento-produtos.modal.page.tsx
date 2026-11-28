@@ -53,25 +53,48 @@ export default function UpsertModalOrcamentoProdutos(props: UpsertModalOrcamento
     }
 
     const onSendToTrello = async () => {
+        // Name of the current step, so an error report says exactly where it failed.
+        let step = 'preparar o envio';
+
         try {
             setIsLoadingTrello(true);
 
+            step = 'carregar as configurações';
             const configs = await configurationService.getAll();
             const slack_config = await configurationService.get(ConfigName.slack_teste_groupoid, configs);
             const trello_config = await configurationService.get(ConfigName.trello_teste_listaid, configs);
 
             const cardName = `${current.observacaotecnica2.split('\n')[0]}`;
+            const existingCardId = current.trellocardid;
 
-            if (current.trellocardid) {
-                await trelloService.updateCardAsync({
-                    id: current.trellocardid,
-                    name: cardName,
-                    desc: current.observacaotecnica2,
-                    listId: trello_config!.valor!
-                });
+            if (existingCardId) {
+                step = 'atualizar o card no Trello';
+                let cardFound = true;
 
-                await updateImages(current.trellocardid, true);
-                let message = `Produto *${current.id}* do orçamento *${current.orcamentoid}* atualizado pelo usuário *${GetLoggerUser()}*:`;
+                try {
+                    await trelloService.updateCardAsync({
+                        id: existingCardId,
+                        name: cardName,
+                        desc: current.observacaotecnica2,
+                        listId: trello_config!.valor!
+                    });
+                }
+                catch (error: any) {
+                    if (error?.response?.status !== 404) throw error;
+
+                    // The linked card was deleted in Trello: unlink it and create a new card below.
+                    cardFound = false;
+                    step = 'remover o vínculo com o card apagado';
+                    await orcamentosService.removeTrelloCardId({ id: current.orcamentoid, produtoId: current.id });
+                    setCurrent({ ...current, trellocardid: undefined });
+                    toast.warn('O card vinculado no Trello não existe mais. Um novo card será criado.');
+                }
+
+                if (cardFound) {
+                    step = 'atualizar as imagens no Trello';
+                    await updateImages(existingCardId, true);
+
+                    let message = `Produto *${current.id}* do orçamento *${current.orcamentoid}* atualizado pelo usuário *${GetLoggerUser()}*:`;
 
                 if (previous.observacaotecnica2 !== current.observacaotecnica2) {
                     message += `\n- Mudança na observação técnica\n*ANTES:*\n${previous.observacaotecnica2}\n\n*DEPOIS:*\n${current.observacaotecnica2}`;
@@ -93,16 +116,20 @@ export default function UpsertModalOrcamentoProdutos(props: UpsertModalOrcamento
                     message += `\n- Mudança na foto de produção 2`;
                 }
 
-                await slackService.sendMessageAsync(message, slack_config!.valor!);
+                    step = 'enviar a mensagem no Slack';
+                    await slackService.sendMessageAsync(message, slack_config!.valor!);
 
-                toast.success('Produto atualizado no Trello com sucesso!');
-                setIsTrelloSaved(true);
-                setCurrent({ ...current, trellosaved: true });
-                return;
+                    toast.success('Produto atualizado no Trello com sucesso!');
+                    setIsTrelloSaved(true);
+                    setCurrent({ ...current, trellosaved: true });
+                    return;
+                }
             }
 
+            step = 'carregar a checklist';
             const checklist_config = await configurationService.get(ConfigName.trello_teste_checklistitems, configs);
 
+            step = 'criar o card no Trello';
             const cardId = await trelloService.createCardAsync({
                 name: cardName,
                 desc: current.observacaotecnica2,
@@ -110,26 +137,31 @@ export default function UpsertModalOrcamentoProdutos(props: UpsertModalOrcamento
             });
 
             if (cardId && current.fotoinicialbase64) {
+                step = 'vincular o card ao produto';
                 await orcamentosService.addTrelloCardId({
                     id: current.orcamentoid,
                     produtoId: current.id,
                     trellocardid: cardId
                 });
 
+                step = 'enviar as imagens para o Trello';
                 await updateImages(cardId);
 
                 if (checklist_config) {
+                    step = 'criar a checklist no Trello';
                     await trelloService.addCardChecklistAsync(cardId, checklist_config.valor!);
                 }
 
                 setCurrent({ ...current, trellocardid: cardId });
                 toast.success('Produto sincronizado no Trello com sucesso!');
+                step = 'enviar a mensagem no Slack';
                 await slackService.sendMessageAsync(`Produto *${current.id}* do orçamento *${current.orcamentoid}* sincronizado com teste no trello pelo usuário *${GetLoggerUser()}*:\n${current.observacaotecnica2}.`, slack_config!.valor!);
             }
         }
         catch (error: any) {
-            toast.error('Ocorreu um erro ao tentar enviar o produto para o Trello. Tente novamente.');
-            await helpService.sendToAdmin(`Erro ao enviar produto para o Trello do orçamento ${current.orcamentoid}, produto ${current.id}.\n\n${error}`);
+            const status = error?.response?.status ?? 'sem resposta';
+            toast.error(`Erro ao ${step}. Tente novamente.`);
+            await helpService.sendToAdmin(`Erro ao enviar produto para o Trello do orçamento ${current.orcamentoid}, produto ${current.id}.\nEtapa: ${step}\nStatus: ${status}\n\n${error}`);
         }
         finally {
             setIsLoadingTrello(false);
@@ -140,7 +172,7 @@ export default function UpsertModalOrcamentoProdutos(props: UpsertModalOrcamento
         if (cardId && current.fotoinicialbase64) {
 
             if (update) {
-                trelloService.updateAttachmentAsync(cardId, current.fotoinicialbase64, 'Foto do cliente', true);
+                await trelloService.updateAttachmentAsync(cardId, current.fotoinicialbase64, 'Foto do cliente', true);
             }
             else {
                 const id = await trelloService.addAttachmentAsync(cardId, current.fotoinicialbase64, 'Foto do cliente', true);

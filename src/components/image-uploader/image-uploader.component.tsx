@@ -17,6 +17,51 @@ export interface ImageUploaderProps {
     handleDrop: (props: ImageUploaderProps) => void,
 }
 
+const MAX_SIDE = 1600;
+const JPEG_QUALITY = 0.8;
+
+function readAsDataUrl(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+    });
+}
+
+// Shrinks the photo in the browser before it is stored, so the API body and Trello upload stay small.
+// Falls back to the original file if the browser cannot decode it (e.g. HEIC).
+async function resizeImage(file: File): Promise<string> {
+    const original = await readAsDataUrl(file);
+    if (!file.type.startsWith('image/')) return original;
+
+    try {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const image = new Image();
+            image.onload = () => resolve(image);
+            image.onerror = reject;
+            image.src = original;
+        });
+
+        const scale = Math.min(1, MAX_SIDE / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return original;
+
+        // JPEG has no transparency, so paint a white background first.
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        return canvas.toDataURL('image/jpeg', JPEG_QUALITY);
+    } catch {
+        return original;
+    }
+}
+
 export default function ImageUploader(props: ImageUploaderProps) {
     const [photo, setPhoto] = useState<string>();
 
@@ -29,16 +74,14 @@ export default function ImageUploader(props: ImageUploaderProps) {
     }, [props.photo]);
 
     async function onChange(e: any) {
-        var file = e.target.files[0];
-        const reader = new FileReader();
-        reader.readAsDataURL(file);
+        const file: File | undefined = e.target.files[0];
+        if (!file) return;
 
-        reader.onloadend = async function (_: any) {
-            await setPhoto(reader.result as string);
+        const dataUrl = await resizeImage(file);
+        await setPhoto(dataUrl);
 
-            if (props.onChange)
-                await props.onChange(props.id, reader.result);
-        };
+        if (props.onChange)
+            await props.onChange(props.id, dataUrl);
     }
 
     async function onDrop(_: any) {

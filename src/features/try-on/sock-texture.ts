@@ -1,4 +1,5 @@
 import { sockLayout, SockLength } from './sock-geometry';
+import { paintSockPhoto, SockPhoto } from './sock-photo';
 
 export type SockPattern = 'plain' | 'stripes' | 'dots';
 export type ImagePlacement = 'front' | 'sides' | 'cover';
@@ -10,6 +11,9 @@ export interface SockDesign {
     image?: HTMLImageElement,
     placement: ImagePlacement,
     removeWhite: boolean,
+    /** a photo of a ready sock, used instead of everything above */
+    photo?: SockPhoto,
+    openToe?: boolean,
 }
 
 export const defaultDesign: SockDesign = {
@@ -68,6 +72,13 @@ export function paintSock(canvas: HTMLCanvasElement, design: SockDesign, length:
 
     const context = canvas.getContext('2d');
     if (!context) return;
+
+    if (design.photo) {
+        const pixels = context.createImageData(width, height);
+        paintSockPhoto(pixels, design.photo, length, !!design.openToe);
+        context.putImageData(pixels, 0, 0);
+        return;
+    }
 
     const y = (v: number) => (1 - v) * height;
     const image = design.image && design.removeWhite ? withoutWhite(design.image) : design.image;

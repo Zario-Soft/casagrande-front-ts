@@ -7,10 +7,14 @@ import LiveTryOn from './live-try-on.component';
 import ManualTryOn from './manual-try-on.component';
 import { savePicture } from './save-picture';
 import { SockLength } from './sock-geometry';
+import { readSockPhoto, SockPhoto } from './sock-photo';
 import { defaultDesign, paintSock, SockDesign } from './sock-texture';
 import { getTryOnItems, getTryOnPhoto } from './try-on.service';
 
 type Mode = 'live' | 'manual';
+
+/** Biggest side of a sock photo, enough for the texture and quick to analyze. */
+const PHOTO_SIZE = 1600;
 
 function loadImage(blob: Blob): Promise<HTMLImageElement> {
     return new Promise((resolve, reject) => {
@@ -20,6 +24,18 @@ function loadImage(blob: Blob): Promise<HTMLImageElement> {
         image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Invalid image')); };
         image.src = url;
     });
+}
+
+function findSock(image: HTMLImageElement): SockPhoto | null {
+    const scale = Math.min(1, PHOTO_SIZE / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(image.naturalWidth * scale);
+    canvas.height = Math.round(image.naturalHeight * scale);
+
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+    return readSockPhoto(context.getImageData(0, 0, canvas.width, canvas.height));
 }
 
 /**
@@ -57,6 +73,19 @@ export default function TryOn() {
         try {
             const image = await loadImage(await source);
             if (request === latestImageRequest.current) changeDesign({ image });
+        } catch (e) {
+            console.error(e);
+            setMessage('Não foi possível abrir essa imagem.');
+        }
+    }, [changeDesign]);
+
+    const applySockPhoto = useCallback(async (file: Blob) => {
+        setMessage('');
+
+        try {
+            const photo = findSock(await loadImage(file));
+            if (photo) changeDesign({ photo, openToe: photo.openToe });
+            else setMessage('Não encontrei a meia na foto. Use uma foto de lado, com os dedos para baixo e fundo liso.');
         } catch (e) {
             console.error(e);
             setMessage('Não foi possível abrir essa imagem.');
@@ -154,6 +183,7 @@ export default function TryOn() {
                 length={length}
                 onLengthChange={setLength}
                 onImageFile={file => { setSelectedPhoto(undefined); applyImage(file); }}
+                onSockPhotoFile={applySockPhoto}
                 quotePhotos={quotePhotos}
                 selectedPhoto={selectedPhoto}
                 onSelectPhoto={selectPhoto}

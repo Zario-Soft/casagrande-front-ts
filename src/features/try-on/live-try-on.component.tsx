@@ -149,7 +149,8 @@ export default function LiveTryOn(props: LiveTryOnProps) {
         tracker.clear_threeObjects(true);
         const sock = buildMesh(THREE, sockMesh(length), material);
         tracker.add_threeObject(sock);
-        tracker.add_threeOccluder(buildMesh(THREE, legOccluderMesh(length), material));
+        // its own material: the holes of the sock texture must not be holes in the leg
+        tracker.add_threeOccluder(buildMesh(THREE, legOccluderMesh(length), new THREE.MeshBasicMaterial()));
         fixLeftFootText(scene, sock);
     }, [ready, length]);
 

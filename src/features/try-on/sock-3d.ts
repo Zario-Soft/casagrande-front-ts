@@ -18,7 +18,8 @@ export function createSockMaterial(THREE: any, painted: HTMLCanvasElement): any 
     texture.generateMipmaps = false;
     texture.minFilter = THREE.LinearFilter;
 
-    return new THREE.MeshLambertMaterial({ map: texture });
+    // transparent parts of the texture are holes: a sock with the toes out
+    return new THREE.MeshLambertMaterial({ map: texture, alphaTest: 0.5 });
 }
 
 /** Uploads the canvas again after it was repainted (its size can change with the sock length). */

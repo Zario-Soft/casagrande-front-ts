@@ -16,7 +16,7 @@ Casagrande Frontend — a Create React App (react-scripts 5) + TypeScript admin/
 
 Note: `src/jest.config.js` (ts-jest based) is an in-progress alternate Jest setup not yet wired into `package.json` scripts — `npm test` still uses CRA's Jest under the hood. If asked to run a single test, prefer `npm test -- <pattern>`.
 
-Env vars live in `.env`, `.env.development`, `.env.production` (CRA convention, `REACT_APP_*` prefix) and are re-exported as named constants in `src/infrastructure/env.js` (`API_URL`, `DROPBOX_TOKEN`, `TRELLO_API_KEY`, `SLACK_TOKEN`, etc.) — import from there rather than reading `process.env` directly.
+Env vars live in `.env`, `.env.development`, `.env.production` (CRA convention, `REACT_APP_*` prefix) and are re-exported as named constants in `src/infrastructure/env.js` (`API_URL`, `DROPBOX_TOKEN`, `BASE_URL`, etc.) — import from there rather than reading `process.env` directly. Everything `REACT_APP_*` ends up in the public bundle, so third-party secrets don't belong here: Trello and Slack are called by the API (`casagrande-api`).
 
 ## Architecture
 

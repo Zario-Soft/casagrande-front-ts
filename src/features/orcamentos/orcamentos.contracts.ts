@@ -92,6 +92,23 @@ export interface OrcamentoProdutoGrid
     trellosaved?: boolean
 }
 
+export interface SendToTrelloRequest {
+    observacaotecnica2: string,
+    observacaoanterior?: string,
+    fotoinicialbase64?: string,
+    fotoinicial2base64?: string,
+    fotorealbase64?: string,
+    fotoreal2base64?: string,
+    fotosalteradas: string[]
+}
+
+export interface SendToTrelloResponse {
+    card_id: string,
+    created: boolean,
+    card_replaced: boolean,
+    slack_sent: boolean
+}
+
 export interface OrcamentoGetAllResponse {
     clientenome: string,
     clienteresponsavel: string,

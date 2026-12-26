@@ -1,6 +1,6 @@
 import { formatDate } from 'src/infrastructure/helpers';
 import { HttpClient } from '../../infrastructure/httpclient.component';
-import { OrcamentoGetAllResponse, StatusOrcamentoOptions, OrcamentoPaging, OrcamentoProdutoResponse, OrcamentoUpsertRequest, OrcamentoGrid, OrcamentoLookupItem, OrcamentoProdutoDTO } from './orcamentos.contracts';
+import { OrcamentoGetAllResponse, StatusOrcamentoOptions, OrcamentoPaging, OrcamentoProdutoResponse, OrcamentoUpsertRequest, OrcamentoGrid, OrcamentoLookupItem, OrcamentoProdutoDTO, SendToTrelloRequest, SendToTrelloResponse } from './orcamentos.contracts';
 import { ClienteExternalResponse } from '../clientes/clientes.contracts';
 import { trySplitEndereco } from '../clientes/clientes-common';
 
@@ -115,12 +115,17 @@ export class OrcamentosService {
         await this.request.patch(`${this.BASE_URL}/${request.id}`, { observacao: request.observacao });
     }
 
-    public async addTrelloCardId(request: { id: number, produtoId: number, trellocardid: string }): Promise<any> {
-        await this.request.patch(`${this.BASE_URL}/${request.id}/produto/${request.produtoId}`, { trello_card_id: request.trellocardid });
-    }
+    /** Creates or updates the product's Trello card. Resolves with `null` when the API is still sending. */
+    public async sendToTrello(orcamentoId: number, produtoId: number, request: SendToTrelloRequest): Promise<SendToTrelloResponse | null> {
+        const { status, data } = await this.request.post(
+            `${this.BASE_URL}/${orcamentoId}/produto/${produtoId}/trello`,
+            request, {
+            maxBodyLength: Infinity,
+            maxContentLength: Infinity,
+            maxRedirects: 0
+        });
 
-    public async removeTrelloCardId(request: { id: number, produtoId: number }): Promise<any> {
-        await this.request.patch(`${this.BASE_URL}/${request.id}/produto/${request.produtoId}`, { trello_card_id: '' });
+        return status === 202 ? null : data;
     }
 
     public async addCode(request: { id: number, code: string }): Promise<any> {

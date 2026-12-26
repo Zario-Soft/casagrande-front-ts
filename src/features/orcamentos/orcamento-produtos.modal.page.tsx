@@ -5,15 +5,11 @@ import { OrcamentoProdutoGrid } from "./orcamentos.contracts";
 import { toast } from "react-toastify";
 import CorLookup from "../configuracoes/cor/cor-lookup.component";
 import ProdutosLookup from "../produtos/produtos-lookup.component";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ImageUploader from "src/components/image-uploader/image-uploader.component";
 import './orcamento.css';
 import { ImageDownloader } from "src/components/image-downloader/image-downloader.component";
-import { TrelloService } from "src/components/trello/trello.service";
 import { OrcamentosService } from "./orcamentos.service";
-import { SlackService } from "src/components/slack/slack.service";
-import { GetLoggerUser } from "src/infrastructure/helpers";
-import ConfigurationService, { ConfigName } from "../configuracoes/config.service";
 import { HelpService } from "../help/help.service";
 import CircularLoader from "src/components/circular-loader";
 
@@ -25,13 +21,11 @@ export interface UpsertModalOrcamentoProdutosProps {
 
 export default function UpsertModalOrcamentoProdutos(props: UpsertModalOrcamentoProdutosProps) {
     const isNew = !props.current || !props.current?.id;
-    const previous = props.current ?? {} as OrcamentoProdutoGrid;
+    // The product as the team last knew it, to tell Slack what changed.
+    const baseline = useRef(props.current ?? {} as OrcamentoProdutoGrid);
     const imgHandler = new ImageDownloader();
-    const trelloService = new TrelloService();
     const helpService = new HelpService();
     const orcamentosService = new OrcamentosService();
-    const slackService = new SlackService();
-    const configurationService = new ConfigurationService();
 
     const [isLoadingTrello, setIsLoadingTrello] = useState(false);
     const [isTrelloSaved, setIsTrelloSaved] = useState<boolean | null>(null);
@@ -53,151 +47,73 @@ export default function UpsertModalOrcamentoProdutos(props: UpsertModalOrcamento
     }
 
     const onSendToTrello = async () => {
-        // Name of the current step, so an error report says exactly where it failed.
-        let step = 'preparar o envio';
+        if (!(current.id > 0)) {
+            toast.warn('Salve o orçamento antes de enviar este produto para o Trello.');
+            return;
+        }
 
         try {
             setIsLoadingTrello(true);
 
-            step = 'carregar as configurações';
-            const configs = await configurationService.getAll();
-            const slack_config = await configurationService.get(ConfigName.slack_teste_groupoid, configs);
-            const trello_config = await configurationService.get(ConfigName.trello_teste_listaid, configs);
+            const photos = ['fotoinicial', 'fotoinicial2', 'fotoreal', 'fotoreal2'] as const;
+            const previous = baseline.current;
 
-            const cardName = `${current.observacaotecnica2.split('\n')[0]}`;
-            const existingCardId = current.trellocardid;
-
-            if (existingCardId) {
-                step = 'atualizar o card no Trello';
-                let cardFound = true;
-
-                try {
-                    await trelloService.updateCardAsync({
-                        id: existingCardId,
-                        name: cardName,
-                        desc: current.observacaotecnica2,
-                        listId: trello_config!.valor!
-                    });
-                }
-                catch (error: any) {
-                    if (error?.response?.status !== 404) throw error;
-
-                    // The linked card was deleted in Trello: unlink it and create a new card below.
-                    cardFound = false;
-                    step = 'remover o vínculo com o card apagado';
-                    await orcamentosService.removeTrelloCardId({ id: current.orcamentoid, produtoId: current.id });
-                    setCurrent({ ...current, trellocardid: undefined });
-                    toast.warn('O card vinculado no Trello não existe mais. Um novo card será criado.');
-                }
-
-                if (cardFound) {
-                    step = 'atualizar as imagens no Trello';
-                    await updateImages(existingCardId, true);
-
-                    let message = `Produto *${current.id}* do orçamento *${current.orcamentoid}* atualizado pelo usuário *${GetLoggerUser()}*:`;
-
-                if (previous.observacaotecnica2 !== current.observacaotecnica2) {
-                    message += `\n- Mudança na observação técnica\n*ANTES:*\n${previous.observacaotecnica2}\n\n*DEPOIS:*\n${current.observacaotecnica2}`;
-                }
-
-                if (previous.fotoinicialbase64 !== current.fotoinicialbase64) {
-                    message += `\n- Mudança na foto do cliente 1`;
-                }
-
-                if (previous.fotoinicial2base64 !== current.fotoinicial2base64) {
-                    message += `\n- Mudança na foto do cliente 2`;
-                }
-
-                if (previous.fotorealbase64 !== current.fotorealbase64) {
-                    message += `\n- Mudança na foto de produção 1`;
-                }
-
-                if (previous.fotoreal2base64 !== current.fotoreal2base64) {
-                    message += `\n- Mudança na foto de produção 2`;
-                }
-
-                    step = 'enviar a mensagem no Slack';
-                    await slackService.sendMessageAsync(message, slack_config!.valor!);
-
-                    toast.success('Produto atualizado no Trello com sucesso!');
-                    setIsTrelloSaved(true);
-                    setCurrent({ ...current, trellosaved: true });
-                    return;
-                }
-            }
-
-            step = 'carregar a checklist';
-            const checklist_config = await configurationService.get(ConfigName.trello_teste_checklistitems, configs);
-
-            step = 'criar o card no Trello';
-            const cardId = await trelloService.createCardAsync({
-                name: cardName,
-                desc: current.observacaotecnica2,
-                listId: trello_config!.valor!
+            // The API talks to Trello and Slack, so no credentials reach the browser.
+            const result = await orcamentosService.sendToTrello(current.orcamentoid, current.id, {
+                observacaotecnica2: current.observacaotecnica2,
+                observacaoanterior: previous.observacaotecnica2,
+                fotoinicialbase64: current.fotoinicialbase64,
+                fotoinicial2base64: current.fotoinicial2base64,
+                fotorealbase64: current.fotorealbase64,
+                fotoreal2base64: current.fotoreal2base64,
+                fotosalteradas: photos.filter(photo => previous[`${photo}base64`] !== current[`${photo}base64`])
             });
 
-            if (cardId && current.fotoinicialbase64) {
-                step = 'vincular o card ao produto';
-                await orcamentosService.addTrelloCardId({
-                    id: current.orcamentoid,
-                    produtoId: current.id,
-                    trellocardid: cardId
-                });
-
-                step = 'enviar as imagens para o Trello';
-                await updateImages(cardId);
-
-                if (checklist_config) {
-                    step = 'criar a checklist no Trello';
-                    await trelloService.addCardChecklistAsync(cardId, checklist_config.valor!);
-                }
-
-                setCurrent({ ...current, trellocardid: cardId });
-                toast.success('Produto sincronizado no Trello com sucesso!');
-                step = 'enviar a mensagem no Slack';
-                await slackService.sendMessageAsync(`Produto *${current.id}* do orçamento *${current.orcamentoid}* sincronizado com teste no trello pelo usuário *${GetLoggerUser()}*:\n${current.observacaotecnica2}.`, slack_config!.valor!);
+            if (!result) {
+                toast.info('O envio para o Trello está demorando e continua em segundo plano. Confira o card em alguns minutos.');
+                return;
             }
+
+            if (result.card_replaced)
+                toast.warn('O card vinculado no Trello não existia mais. Um novo card foi criado.');
+
+            toast.success(result.created
+                ? 'Produto sincronizado no Trello com sucesso!'
+                : 'Produto atualizado no Trello com sucesso!');
+
+            if (!result.slack_sent)
+                toast.warn('O card foi enviado, mas não foi possível avisar no Slack.');
+
+            // If Slack failed, keep the old baseline so the next send still reports these changes.
+            if (result.slack_sent) baseline.current = current;
+
+            if (!result.created) setIsTrelloSaved(true);
+            setCurrent(latest => ({ ...latest, trellocardid: result.card_id, trellosaved: true }));
         }
         catch (error: any) {
-            const status = error?.response?.status ?? 'sem resposta';
-            toast.error(`Erro ao ${step}. Tente novamente.`);
-            await helpService.sendToAdmin(`Erro ao enviar produto para o Trello do orçamento ${current.orcamentoid}, produto ${current.id}.\nEtapa: ${step}\nStatus: ${status}\n\n${error}`);
+            const status = error?.response?.status;
+            const data = error?.response?.data;
+
+            if (status === 409) {
+                toast.info('Este produto já está sendo enviado para o Trello. Aguarde um momento.');
+                return;
+            }
+
+            // The card may have been created and linked before the failure.
+            if (data?.card_id)
+                setCurrent(latest => ({ ...latest, trellocardid: data.card_id }));
+
+            if (data?.step) {
+                // The API already reported this failure to the admin.
+                toast.error(`Erro ao ${data.step}. ${status === 500 || status === 502 ? 'Tente novamente.' : data.message}`);
+                return;
+            }
+
+            toast.error('Erro ao enviar o produto para o Trello. Tente novamente.');
+            await helpService.sendToAdmin(`Erro ao enviar produto para o Trello do orçamento ${current.orcamentoid}, produto ${current.id}.\nStatus: ${status ?? 'sem resposta'}\n\n${error}`);
         }
         finally {
             setIsLoadingTrello(false);
-        }
-    }
-
-    const updateImages = async (cardId: string, update: boolean = false) => {
-        if (cardId && current.fotoinicialbase64) {
-
-            if (update) {
-                await trelloService.updateAttachmentAsync(cardId, current.fotoinicialbase64, 'Foto do cliente', true);
-            }
-            else {
-                const id = await trelloService.addAttachmentAsync(cardId, current.fotoinicialbase64, 'Foto do cliente', true);
-
-                if (!id)
-                    toast.error('Não foi possível enviar a foto do cliente para o Trello.');
-            }
-
-            if (current.fotoinicial2base64) {
-                const id = await trelloService.addAttachmentAsync(cardId, current.fotoinicial2base64, 'Foto do cliente 2');
-                if (!id)
-                    toast.error('Não foi possível enviar a foto do cliente 2 para o Trello.');
-            }
-
-            if (current.fotorealbase64) {
-                const id = await trelloService.addAttachmentAsync(cardId, current.fotorealbase64, 'Foto da produção 1');
-                if (!id)
-                    toast.error('Não foi possível enviar a foto  de produção para o Trello.');
-            }
-
-            if (current.fotoreal2base64) {
-                const id = await trelloService.addAttachmentAsync(cardId, current.fotoreal2base64, 'Foto da produção 2');
-                if (!id)
-                    toast.error('Não foi possível enviar a foto de produção 2 para o Trello.');
-            }
         }
     }
 
@@ -217,6 +133,8 @@ export default function UpsertModalOrcamentoProdutos(props: UpsertModalOrcamento
 
             req['fotoreal2base64'] = current.fotoreal2base64 ?? await imgHandler.downloadOnFront(current.fotoreal2);
 
+            // Downloading a stored photo is not a change.
+            baseline.current = req;
             setCurrent(req);
         }
         finally {

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { createBrowserRouter } from "react-router-dom";
 import { ProtectedRoute } from "./protected-route";
 import ErrorPage from "./error-page";
@@ -12,6 +13,9 @@ import Main from "src/features/main/main.page";
 import Configuracoes from "src/features/configuracoes/configuracoes.page";
 import Unauthorized from "./unauthorized";
 
+// loaded on demand, so the rest of the app does not carry it
+const TryOn = lazy(() => import("src/features/try-on/try-on.page"));
+
 export enum pageRoutes {
   CALENDARIO = '/calendario',
   CLIENTES = '/clientes',
@@ -21,6 +25,7 @@ export enum pageRoutes {
   ORCAMENTOS = '/orcamentos',
   PRODUCAO = '/producao',
   PRODUTOS = '/produtos',
+  TRY_ON = '/try-on',
   VENDAS = '/vendas',
   UNAUTHORIZED = '/401',
 }
@@ -61,6 +66,10 @@ export const router = createBrowserRouter([
   {
     path: pageRoutes.CLIENTES_EXTERNO,
     element: <ClienteExternal />,
+  },
+  {
+    path: pageRoutes.TRY_ON,
+    element: <Suspense fallback={null}><TryOn /></Suspense>,
   },
   {
     path: '*',

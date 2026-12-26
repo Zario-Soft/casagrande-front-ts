@@ -620,6 +620,7 @@ export default function UpsertModalOrcamento(props: UpsertModalProps) {
         {codeModalVisible && <OrcamentoCodeModal
             id={current!.id}
             url={codeUrl}
+            tryOnUrl={codeUrl.replace('/fill-data?', '/try-on?')}
             onClose={() => setCodeModalVisible(false)}
         />}
     </>
